@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>堆疊與佇列實驗室</title>
+<style>
+:root{--bg:#F2F5F3;--ink:#1B2733;--mute:#5C6B78;--panel:#fff;--line:#C9D3CF;--accent:#2F5DD0;--block:#1F7A6D;--blockfg:#fff;--warn:#B3412E}
+@media(prefers-color-scheme:dark){:root{--bg:#12171B;--ink:#E6EDF2;--mute:#93A3B0;--panel:#1A2127;--line:#33414B;--accent:#7C9CFF;--block:#38A593;--blockfg:#0C1417;--warn:#FF8A73}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.6}
+main{max-width:640px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:28px;font-weight:800;letter-spacing:.02em;margin:0}
+h2{font-size:16px;margin:28px 0 8px}
+.sub,.rule{color:var(--mute);margin:4px 0 16px}
+.rule{color:var(--ink);margin:14px 0}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;background:transparent;padding:8px 16px}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px}
+input{flex:1 1 140px;min-width:0;padding:9px 12px;font:inherit;border:2px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+button{font:inherit;cursor:pointer;padding:9px 14px;border:2px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+button.pri{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.wrap{margin-top:20px;background:var(--panel);border-radius:12px;padding:28px 12px 12px}
+.stage{display:flex;flex-direction:column-reverse;align-items:center;gap:6px;width:180px;min-height:300px;margin:0 auto;padding:12px;border:3px solid var(--ink);border-top:0;border-radius:0 0 10px 10px}
+.stage.queue{flex-direction:row;justify-content:flex-start;width:100%;min-height:120px;padding:34px 12px;border:3px solid var(--ink);border-left:0;border-right:0;border-radius:0}
+.blk{position:relative;display:grid;place-items:center;width:100%;height:40px;border-radius:6px;background:var(--block);color:var(--blockfg);font-size:18px;font-weight:700;transition:opacity .22s,transform .22s}
+.queue .blk{height:52px;width:auto;flex:1 1 0;max-width:64px;min-width:0}
+.blk.edge{outline:3px solid var(--accent);outline-offset:2px}
+.stack .in{animation:drop .24s}.queue .in{animation:slide .24s}
+.stack .out{opacity:0;transform:translateY(-24px)}.queue .out{opacity:0;transform:translateX(-24px)}
+.flash{animation:flash .5s 2}
+@keyframes drop{from{opacity:0;transform:translateY(-28px)}}
+@keyframes slide{from{opacity:0;transform:translateX(28px)}}
+@keyframes flash{50%{transform:scale(1.12)}}
+.shake{animation:shake .3s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.tag{position:absolute;font-size:12px;font-weight:600;white-space:nowrap;color:var(--accent)}
+.tag.r{left:calc(100% + 12px);top:50%;transform:translateY(-50%)}
+.tag.t{bottom:calc(100% + 8px);left:50%;transform:translateX(-50%)}
+.tag.b{top:calc(100% + 8px);left:50%;transform:translateX(-50%)}
+.empty{margin:auto;color:var(--mute);text-align:center}
+#count{text-align:center;color:var(--mute);margin-top:10px;font-size:14px}
+#status{min-height:1.6em;margin:12px 0 0;font-weight:600}
+#status.bad,#log .bad{color:var(--warn)}
+#log{margin:0;padding-left:22px;color:var(--mute);font-size:14px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>堆疊與佇列實驗室</h1>
+<p class="sub">輸入數值、按下操作，觀察資料怎麼進、怎麼出。</p>
+<div class="seg" role="group" aria-label="選擇資料結構">
+  <button id="m-stack" aria-pressed="true">堆疊 Stack</button>
+  <button id="m-queue" aria-pressed="false">佇列 Queue</button>
+</div>
+<p id="rule" class="rule"></p>
+<div class="ctl">
+  <input id="val" maxlength="4" placeholder="輸入數值（留空則隨機）" aria-label="要加入的數值">
+  <button id="add" class="pri"></button>
+  <button id="rm"></button>
+  <button id="pk"></button>
+  <button id="clr">清空</button>
+</div>
+<section class="wrap">
+  <div id="stage" class="stage stack"></div>
+  <div id="count"></div>
+</section>
+<p id="status" role="status" aria-live="polite"></p>
+<h2>操作紀錄</h2>
+<ol id="log"></ol>
+</main>
+<script>
+const MAX = 6, $ = id => document.getElementById(id);
+const T = {
+  stack: {add:'推入 Push', rm:'彈出 Pop', pk:'查看頂端 Peek', a:'推入', r:'彈出', e:'頂端',
+          rule:'後進先出（LIFO）：最後放進去的，最先拿出來。'},
+  queue: {add:'加入 Enqueue', rm:'移出 Dequeue', pk:'查看前端 Peek', a:'加入', r:'移出', e:'前端',
+          rule:'先進先出（FIFO）：最先排隊的，最先離開。'}
+};
+let mode = 'stack', uid = 3, busy = false;
+let items = [{id:1, v:'12'}, {id:2, v:'7'}, {id:3, v:'25'}];
+
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const edgeIdx = () => mode === 'stack' ? items.length - 1 : 0;
+
+function say(msg, bad) {
+  const s = $('status'); s.textContent = msg; s.className = bad ? 'bad' : '';
+  const li = document.createElement('li'); li.textContent = msg; if (bad) li.className = 'bad';
+  $('log').prepend(li);
+  while ($('log').children.length > 8) $('log').lastChild.remove();
+}
+
+function render(flashId) {
+  const t = T[mode], last = items.length - 1;
+  $('stage').className = 'stage ' + mode;
+  $('stage').innerHTML = items.map((it, i) => {
+    const edge = i === edgeIdx();
+    return `<div class="blk${edge ? ' edge' : ''}${it.fresh ? ' in' : ''}${flashId === it.id ? ' flash' : ''}" data-id="${it.id}">${esc(it.v)}` +
+      (mode === 'stack' && edge ? '<span class="tag r">頂端 Top</span>' : '') +
+      (mode === 'queue' && edge ? '<span class="tag t">前端 Front</span>' : '') +
+      (mode === 'queue' && i === last ? '<span class="tag b">尾端 Rear</span>' : '') + '</div>';
+  }).join('') || `<p class="empty">目前是空的，輸入數值後按「${t.add}」。</p>`;
+  items.forEach(i => i.fresh = false);
+  $('count').textContent = `目前 ${items.length} / ${MAX} 個`;
+  $('rule').textContent = t.rule;
+  $('add').textContent = t.add; $('rm').textContent = t.rm; $('pk').textContent = t.pk;
+  $('m-stack').setAttribute('aria-pressed', mode === 'stack');
+  $('m-queue').setAttribute('aria-pressed', mode === 'queue');
+}
+
+function add() {
+  if (busy) return;
+  if (items.length >= MAX) {
+    say(`容器已滿（最多 ${MAX} 個），無法再${T[mode].a}。這種情況稱為溢位（Overflow）。`, 1);
+    $('stage').classList.add('shake'); setTimeout(() => $('stage').classList.remove('shake'), 300);
+    return;
+  }
+  const inp = $('val'), v = inp.value.trim() || String(1 + Math.floor(Math.random() * 99));
+  items.push({id: ++uid, v, fresh: true});
+  say(`${T[mode].a} ${v}，目前有 ${items.length} 個。`);
+  inp.value = ''; render(); inp.focus();
+}
+
+function rm() {
+  if (busy) return;
+  if (!items.length) { say(`容器是空的，無法${T[mode].r}。這種情況稱為下溢（Underflow）。`, 1); return; }
+  const idx = edgeIdx(), it = items[idx];
+  busy = true;
+  $('stage').querySelector(`[data-id="${it.id}"]`).classList.add('out');
+  setTimeout(() => {
+    items.splice(idx, 1); busy = false;
+    say(`${T[mode].r} ${it.v}，剩下 ${items.length} 個。`); render();
+  }, 240);
+}
+
+function peek() {
+  if (busy) return;
+  if (!items.length) { say('容器是空的，沒有可以查看的資料。', 1); return; }
+  const it = items[edgeIdx()];
+  say(`${T[mode].e}是 ${it.v}（只查看，不會移除）。`); render(it.id);
+}
+
+function clr() { if (busy) return; items = []; say('已清空。'); render(); }
+
+function setMode(m) {
+  if (m === mode || busy) return;
+  mode = m; items = [];
+  say(`切換為${m === 'stack' ? '堆疊' : '佇列'}，容器已清空。`); render();
+}
+
+$('add').onclick = add; $('rm').onclick = rm; $('pk').onclick = peek; $('clr').onclick = clr;
+$('m-stack').onclick = () => setMode('stack'); $('m-queue').onclick = () => setMode('queue');
+$('val').addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+render();
+</script>
+</body>
+</html>
